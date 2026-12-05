@@ -335,4 +335,65 @@ TEST(Csv, BasicTests) {
             }
         }
     }
+    {
+        static constexpr const char CSV[] = "\xef\xbb\xbf";
+        HyoutaUtils::Csv::CsvFile csv;
+        EXPECT_TRUE(csv.ParseExternalMemory(CSV, sizeof(CSV) - 1));
+        ASSERT_EQ(0, csv.GetRowCount());
+        ASSERT_EQ(0, csv.GetValues().size());
+    }
+    {
+        static constexpr const char CSV[] =
+            "\xef\xbb\xbf"
+            "\r\n";
+        HyoutaUtils::Csv::CsvFile csv;
+        EXPECT_TRUE(csv.ParseExternalMemory(CSV, sizeof(CSV) - 1));
+        ASSERT_EQ(0, csv.GetRowCount());
+        ASSERT_EQ(0, csv.GetValues().size());
+    }
+    {
+        static constexpr const char CSV[] =
+            "\xef\xbb\xbf"
+            "a";
+        HyoutaUtils::Csv::CsvFile csv;
+        EXPECT_TRUE(csv.ParseExternalMemory(CSV, sizeof(CSV) - 1));
+        ASSERT_EQ(1, csv.GetRowCount());
+        ASSERT_EQ(1, csv.GetValues().size());
+        ASSERT_EQ(1, csv.GetRow(0).size());
+        EXPECT_EQ("a", HyoutaUtils::Csv::GetStringView(CSV, csv.GetRow(0)[0]));
+    }
+    {
+        static constexpr const char CSV[] =
+            "\xef\xbb\xbf"
+            ",";
+        HyoutaUtils::Csv::CsvFile csv;
+        EXPECT_TRUE(csv.ParseExternalMemory(CSV, sizeof(CSV) - 1));
+        EXPECT_EQ(1, csv.GetRowCount());
+        EXPECT_EQ(2, csv.GetValues().size());
+        if (csv.GetRowCount() == 1) {
+            const auto& row = csv.GetRow(0);
+            EXPECT_EQ(2, row.size());
+            if (row.size() == 2) {
+                EXPECT_EQ("", HyoutaUtils::Csv::GetStringView(CSV, row[0]));
+                EXPECT_EQ("", HyoutaUtils::Csv::GetStringView(CSV, row[1]));
+            }
+        }
+    }
+    {
+        static constexpr const char CSV[] =
+            "\xef\xbb\xbf"
+            "a,b,c\n"
+            "d,ef";
+        HyoutaUtils::Csv::CsvFile csv;
+        EXPECT_TRUE(csv.ParseExternalMemory(CSV, sizeof(CSV) - 1));
+        ASSERT_EQ(2, csv.GetRowCount());
+        ASSERT_EQ(5, csv.GetValues().size());
+        ASSERT_EQ(3, csv.GetRow(0).size());
+        ASSERT_EQ(2, csv.GetRow(1).size());
+        EXPECT_EQ("a", HyoutaUtils::Csv::GetStringView(CSV, csv.GetRow(0)[0]));
+        EXPECT_EQ("b", HyoutaUtils::Csv::GetStringView(CSV, csv.GetRow(0)[1]));
+        EXPECT_EQ("c", HyoutaUtils::Csv::GetStringView(CSV, csv.GetRow(0)[2]));
+        EXPECT_EQ("d", HyoutaUtils::Csv::GetStringView(CSV, csv.GetRow(1)[0]));
+        EXPECT_EQ("ef", HyoutaUtils::Csv::GetStringView(CSV, csv.GetRow(1)[1]));
+    }
 }

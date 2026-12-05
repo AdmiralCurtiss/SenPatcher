@@ -42,6 +42,8 @@ static bool ParseMemoryInternal(const char* buffer,
     // skip UTF8 BOM if it's there
     if (bufferLength >= 3 && buffer[0] == '\xef' && buffer[1] == '\xbb' && buffer[2] == '\xbf') {
         pos = 3;
+        rowStart = 3;
+        valueStart = 3;
     }
 
     while (true) {
