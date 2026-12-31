@@ -196,6 +196,9 @@ bool ExtractAndDecompressPkgFile(char* uncompressedDataBuffer,
             return false;
         }
     } else {
+        if (compressedLength != uncompressedDataLength) {
+            return false;
+        }
         // no compression
         length = compressedLength;
         std::memcpy(uncompressedDataBuffer, compressedData, length);
