@@ -245,18 +245,20 @@ static std::unique_ptr<char[]> ReadPkgFile(PkgPackArchive& fi, PkgPackFile& f) {
 static bool
     CalculateHashForPkgFile(PkgPackArchive& fi, PkgPackFile& f, const char* compressedData) {
     using HyoutaUtils::EndianUtils::Endianness::LittleEndian;
-    auto dataBuffer = std::make_unique<char[]>(f.UncompressedSize);
+    const uint32_t uncompressedSize =
+        SenLib::IsPkgFileCompressed(f.Flags) ? f.UncompressedSize : f.CompressedSize;
+    auto dataBuffer = std::make_unique<char[]>(uncompressedSize);
     if (!dataBuffer) {
         printf("Failed to allocate memory.\n");
         return false;
     }
     if (SenLib::ExtractAndDecompressPkgFile(dataBuffer.get(),
-                                            f.UncompressedSize,
+                                            uncompressedSize,
                                             compressedData,
                                             f.CompressedSize,
                                             f.Flags,
                                             LittleEndian)) {
-        f.Hash = HyoutaUtils::Hash::CalculateSHA256(dataBuffer.get(), f.UncompressedSize);
+        f.Hash = HyoutaUtils::Hash::CalculateSHA256(dataBuffer.get(), uncompressedSize);
         f.IsCorruptedFile = false;
     } else {
         // CS2 contains two corrupted files in its PKGs. Thankfully, both of the files
@@ -622,13 +624,15 @@ static bool WriteToPka(HyoutaUtils::IO::File& outfile,
             return false;
         }
 
-        auto dataBuffer = std::make_unique<char[]>(file.UncompressedSize);
+        const uint32_t uncompressedSize =
+            SenLib::IsPkgFileCompressed(file.Flags) ? file.UncompressedSize : file.CompressedSize;
+        auto dataBuffer = std::make_unique<char[]>(uncompressedSize);
         if (!dataBuffer) {
             printf("Failed to allocate memory.\n");
             return false;
         }
         if (!SenLib::ExtractAndDecompressPkgFile(dataBuffer.get(),
-                                                 file.UncompressedSize,
+                                                 uncompressedSize,
                                                  data.get(),
                                                  file.CompressedSize,
                                                  file.Flags,
@@ -642,7 +646,7 @@ static bool WriteToPka(HyoutaUtils::IO::File& outfile,
         if (!SenLib::CompressPkgFile(recompressedDataBuffer,
                                      pkgFile,
                                      dataBuffer.get(),
-                                     file.UncompressedSize,
+                                     uncompressedSize,
                                      *recompressFlags,
                                      LittleEndian)) {
             printf("Failed recompressing file.\n");
@@ -657,7 +661,7 @@ static bool WriteToPka(HyoutaUtils::IO::File& outfile,
 
         ref.FileOffset = fileOffset;
         ref.CompressedSize = pkgFile.CompressedSize;
-        ref.UncompressedSize = file.UncompressedSize;
+        ref.UncompressedSize = uncompressedSize;
         ref.PkgFlags = pkgFile.Flags;
 
         fileOffset += pkgFile.CompressedSize;
@@ -683,7 +687,8 @@ static bool WriteToPka(HyoutaUtils::IO::File& outfile,
 
         ref.FileOffset = fileOffset;
         ref.CompressedSize = file.CompressedSize;
-        ref.UncompressedSize = file.UncompressedSize;
+        ref.UncompressedSize =
+            SenLib::IsPkgFileCompressed(file.Flags) ? file.UncompressedSize : file.CompressedSize;
         ref.PkgFlags = file.Flags;
 
         fileOffset += file.CompressedSize;
@@ -786,14 +791,18 @@ static bool WriteToPkaMultithreaded(HyoutaUtils::IO::File& outfile,
                 }
 
                 // process work packet
-                auto dataBuffer = std::make_unique<char[]>(workPacket.OriginalUncompressedSize);
+                const uint32_t originalUncompressedSize =
+                    SenLib::IsPkgFileCompressed(workPacket.OriginalFlags)
+                        ? workPacket.OriginalUncompressedSize
+                        : workPacket.OriginalCompressedSize;
+                auto dataBuffer = std::make_unique<char[]>(originalUncompressedSize);
                 if (!dataBuffer) {
                     do_abort();
                     printf("Failed to allocate memory.\n");
                     return;
                 }
                 if (!SenLib::ExtractAndDecompressPkgFile(dataBuffer.get(),
-                                                         workPacket.OriginalUncompressedSize,
+                                                         originalUncompressedSize,
                                                          workPacket.Data,
                                                          workPacket.OriginalCompressedSize,
                                                          workPacket.OriginalFlags,
@@ -808,7 +817,7 @@ static bool WriteToPkaMultithreaded(HyoutaUtils::IO::File& outfile,
                 if (!SenLib::CompressPkgFile(recompressedDataBuffer,
                                              pkgFile,
                                              dataBuffer.get(),
-                                             workPacket.OriginalUncompressedSize,
+                                             originalUncompressedSize,
                                              workPacket.RecompressFlags,
                                              LittleEndian)) {
                     do_abort();
@@ -821,7 +830,7 @@ static bool WriteToPkaMultithreaded(HyoutaUtils::IO::File& outfile,
                 FileDataToWrite data{.IsValid = true,
                                      .Data = recompressedData,
                                      .CompressedSize = pkgFile.CompressedSize,
-                                     .UncompressedSize = workPacket.OriginalUncompressedSize,
+                                     .UncompressedSize = originalUncompressedSize,
                                      .Holder = std::move(recompressedDataBuffer),
                                      .Index = workPacket.Index,
                                      .RecompressFlags = pkgFile.Flags};
