@@ -46,13 +46,15 @@ std::vector<char> PatchSingleFileInPkg(const char* file,
     }
 
     SenLib::PkgFile& f1 = pkg.Files[fileToPatch];
-    auto decompressedOriginal = std::make_unique_for_overwrite<char[]>(f1.UncompressedSize);
     uint32_t compressedSize = f1.CompressedSize;
     uint32_t flags = f1.Flags;
+    uint32_t uncompressedSize =
+        SenLib::IsPkgFileCompressed(flags) ? f1.UncompressedSize : compressedSize;
     const char* compressedData = f1.Data;
 
+    auto decompressedOriginal = std::make_unique_for_overwrite<char[]>(uncompressedSize);
     if (!SenLib::ExtractAndDecompressPkgFile(decompressedOriginal.get(),
-                                             f1.UncompressedSize,
+                                             uncompressedSize,
                                              compressedData,
                                              compressedSize,
                                              flags,
@@ -61,7 +63,7 @@ std::vector<char> PatchSingleFileInPkg(const char* file,
     }
 
     HyoutaUtils::Stream::DuplicatableByteArrayStream originalStream(decompressedOriginal.get(),
-                                                                    f1.UncompressedSize);
+                                                                    uncompressedSize);
     HyoutaUtils::Stream::DuplicatableByteArrayStream patchStream(patch, patchLength);
     std::vector<char> modified;
     HyoutaUtils::Bps::ApplyPatchToStream(originalStream, patchStream, modified);
@@ -138,14 +140,16 @@ bool TryApplyPkgPatches(const SenPatcher::GetCheckedFileCallback& getCheckedFile
                     continue;
                 }
 
-                auto decompressedOriginal =
-                    std::make_unique_for_overwrite<char[]>(f1.UncompressedSize);
                 uint32_t compressedSize = f1.CompressedSize;
+                uint32_t uncompressedSize =
+                    SenLib::IsPkgFileCompressed(flags) ? f1.UncompressedSize : compressedSize;
                 const char* compressedData = f1.Data;
 
+                auto decompressedOriginal =
+                    std::make_unique_for_overwrite<char[]>(uncompressedSize);
                 if (!SenLib::ExtractAndDecompressPkgFile(
                         decompressedOriginal.get(),
-                        f1.UncompressedSize,
+                        uncompressedSize,
                         compressedData,
                         compressedSize,
                         flags,
@@ -155,7 +159,7 @@ bool TryApplyPkgPatches(const SenPatcher::GetCheckedFileCallback& getCheckedFile
                 if (!CompressPkgFile(recompressedData.emplace_back(),
                                      f1,
                                      decompressedOriginal.get(),
-                                     f1.UncompressedSize,
+                                     uncompressedSize,
                                      0x4,
                                      HyoutaUtils::EndianUtils::Endianness::LittleEndian)) {
                     return false;
