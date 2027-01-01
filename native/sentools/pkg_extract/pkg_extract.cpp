@@ -158,21 +158,25 @@ HyoutaUtils::Result<ExtractPkgResult, std::string>
         json.StartObject();
 
         const auto& pkgFile = pkg.Files[i];
-        uint32_t uncompressedSize = pkgFile.UncompressedSize;
         uint32_t compressedSize = pkgFile.CompressedSize;
         uint32_t flags = pkgFile.Flags;
+        uint32_t uncompressedSize;
         const char* data = pkgFile.Data;
 
         std::unique_ptr<char[]> pkaDataBuffer;
         bool isPkaRef = false;
         if ((flags & 0x80) && compressedSize == 0x20) {
             // this is a PKA reference
+            uncompressedSize = pkgFile.UncompressedSize;
             const SenLib::PkaHashToFileData* pkaFileData = nullptr;
             SenLib::ReferencedPka* pka = nullptr;
             for (auto& refPka : referencedPkas) {
                 auto* f = SenLib::FindFileInPkaByHash(
                     refPka.PkaHeader.Files.get(), refPka.PkaHeader.FilesCount, data);
-                if (f && f->UncompressedSize == uncompressedSize) {
+                if (f != nullptr
+                    && (SenLib::IsPkgFileCompressed(f->Flags) ? f->UncompressedSize
+                                                              : f->CompressedSize)
+                           == uncompressedSize) {
                     pkaFileData = f;
                     pka = &refPka;
                     break;
@@ -194,6 +198,9 @@ HyoutaUtils::Result<ExtractPkgResult, std::string>
             data = pkaDataBuffer.get();
             compressedSize = pkaFileData->CompressedSize;
             flags = pkaFileData->Flags;
+        } else {
+            uncompressedSize =
+                SenLib::IsPkgFileCompressed(flags) ? pkgFile.UncompressedSize : compressedSize;
         }
 
         auto buffer = std::make_unique<char[]>(uncompressedSize);
