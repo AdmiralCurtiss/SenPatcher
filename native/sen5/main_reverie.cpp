@@ -617,15 +617,18 @@ static_assert(offsetof(PkgSingleFileHeader, Flags) == 0x4c);
 static uint32_t __fastcall DecompressPkgForwarder(const char* compressedData,
                                                   char* decompressedData,
                                                   const PkgSingleFileHeader* pkgSingleFileHeader) {
-    const uint32_t uncompressedSize = pkgSingleFileHeader->UncompressedSize;
     const uint32_t compressedSize = pkgSingleFileHeader->CompressedSize;
     const uint32_t flags = pkgSingleFileHeader->Flags;
     if ((flags & 0x80) && compressedSize == 0x20) {
         // this is a PKA hash, look up the data in the PKA
+        const uint32_t uncompressedSize = pkgSingleFileHeader->UncompressedSize;
         auto& pkaData = s_LoadedPkaData;
         const SenLib::PkaHashToFileData* fileData = SenLib::FindFileInPkaByHash(
             pkaData.Hashes.Files.get(), pkaData.Hashes.FilesCount, compressedData);
-        if (fileData && fileData->UncompressedSize == uncompressedSize) {
+        if (fileData != nullptr
+            && SenLib::GetPkgFileUncompressedSize(
+                   fileData->Flags, fileData->UncompressedSize, fileData->CompressedSize)
+                   == uncompressedSize) {
             std::unique_ptr<char[]> buffer = nullptr;
             const size_t index = static_cast<size_t>(static_cast<size_t>(fileData->Offset >> 48)
                                                      & static_cast<size_t>(0xffff));
@@ -657,8 +660,13 @@ static uint32_t __fastcall DecompressPkgForwarder(const char* compressedData,
         return 0;
     }
 
+    const std::optional<uint32_t> uncompressedSize = SenLib::GetPkgFileUncompressedSize(
+        flags, pkgSingleFileHeader->UncompressedSize, compressedSize);
+    if (!uncompressedSize.has_value()) {
+        return 0;
+    }
     if (!SenLib::ExtractAndDecompressPkgFile(decompressedData,
-                                             uncompressedSize,
+                                             *uncompressedSize,
                                              compressedData,
                                              compressedSize,
                                              flags,
