@@ -158,21 +158,25 @@ HyoutaUtils::Result<ExtractPkgResult, std::string>
         json.StartObject();
 
         const auto& pkgFile = pkg.Files[i];
-        uint32_t uncompressedSize = pkgFile.UncompressedSize;
         uint32_t compressedSize = pkgFile.CompressedSize;
         uint32_t flags = pkgFile.Flags;
         const char* data = pkgFile.Data;
 
+        std::optional<uint32_t> uncompressedSize;
         std::unique_ptr<char[]> pkaDataBuffer;
         bool isPkaRef = false;
         if ((flags & 0x80) && compressedSize == 0x20) {
             // this is a PKA reference
+            uncompressedSize = pkgFile.UncompressedSize;
             const SenLib::PkaHashToFileData* pkaFileData = nullptr;
             SenLib::ReferencedPka* pka = nullptr;
             for (auto& refPka : referencedPkas) {
                 auto* f = SenLib::FindFileInPkaByHash(
                     refPka.PkaHeader.Files.get(), refPka.PkaHeader.FilesCount, data);
-                if (f && f->UncompressedSize == uncompressedSize) {
+                if (f != nullptr
+                    && SenLib::GetPkgFileUncompressedSize(
+                           f->Flags, f->UncompressedSize, f->CompressedSize)
+                           == uncompressedSize) {
                     pkaFileData = f;
                     pka = &refPka;
                     break;
@@ -194,15 +198,21 @@ HyoutaUtils::Result<ExtractPkgResult, std::string>
             data = pkaDataBuffer.get();
             compressedSize = pkaFileData->CompressedSize;
             flags = pkaFileData->Flags;
+        } else {
+            uncompressedSize =
+                SenLib::GetPkgFileUncompressedSize(flags, pkgFile.UncompressedSize, compressedSize);
         }
 
-        auto buffer = std::make_unique<char[]>(uncompressedSize);
+        if (!uncompressedSize.has_value()) {
+            return std::format("Invalid filesize for file {} from pkg.", i);
+        }
+        auto buffer = std::make_unique<char[]>(*uncompressedSize);
         if (!buffer) {
             return std::string("Failed to allocate memory.");
         }
         if (!SenLib::ExtractAndDecompressPkgFile(
                 buffer.get(),
-                uncompressedSize,
+                *uncompressedSize,
                 data,
                 compressedSize,
                 flags,
@@ -219,7 +229,7 @@ HyoutaUtils::Result<ExtractPkgResult, std::string>
             return std::format("Failed to open output file at '{}'.", targetFilename);
         }
 
-        if (outfile.Write(buffer.get(), uncompressedSize) != uncompressedSize) {
+        if (outfile.Write(buffer.get(), *uncompressedSize) != *uncompressedSize) {
             return std::format("Failed to write to output file at '{}'.", targetFilename);
         }
 

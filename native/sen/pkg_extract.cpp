@@ -137,10 +137,9 @@ bool ExtractAndDecompressPkgFile(char* uncompressedDataBuffer,
         }
     }
 
-    size_t length = 0;
+    const size_t length = uncompressedDataLength;
     if (flags & static_cast<uint32_t>(0x1)) {
         // this is the built-in compression from Falcom
-        length = uncompressedDataLength;
         if (!DecompressType1(uncompressedDataBuffer,
                              uncompressedDataLength,
                              compressedData,
@@ -150,10 +149,9 @@ bool ExtractAndDecompressPkgFile(char* uncompressedDataBuffer,
         }
     } else if (flags & static_cast<uint32_t>(0x4)) {
         // LZ4
-        if (compressedLength >= 0x8000'0000 || uncompressedDataLength > LZ4_MAX_INPUT_SIZE) {
+        if (compressedLength >= 0x8000'0000u || uncompressedDataLength > LZ4_MAX_INPUT_SIZE) {
             return false;
         }
-        length = uncompressedDataLength;
         if (LZ4_decompress_safe(compressedData,
                                 uncompressedDataBuffer,
                                 static_cast<int>(compressedLength),
@@ -166,8 +164,6 @@ bool ExtractAndDecompressPkgFile(char* uncompressedDataBuffer,
         if (compressedLength < 5) {
             return false;
         }
-
-        length = uncompressedDataLength;
 
         size_t outlen = length;
         size_t inlen = compressedLength - 5;
@@ -190,14 +186,15 @@ bool ExtractAndDecompressPkgFile(char* uncompressedDataBuffer,
         }
     } else if (flags & static_cast<uint32_t>(0x10)) {
         // ZSTD
-        length = uncompressedDataLength;
         if (ZSTD_decompress(uncompressedDataBuffer, length, compressedData, compressedLength)
             != length) {
             return false;
         }
     } else {
         // no compression
-        length = compressedLength;
+        if (length != compressedLength) {
+            return false;
+        }
         std::memcpy(uncompressedDataBuffer, compressedData, length);
     }
 

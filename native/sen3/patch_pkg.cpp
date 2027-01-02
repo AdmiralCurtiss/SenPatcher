@@ -48,7 +48,6 @@ std::vector<char> PatchSingleFileInPkg(const char* file,
     }
 
     SenLib::PkgFile& f1 = pkg.Files[fileToPatch];
-    auto decompressedOriginal = std::make_unique_for_overwrite<char[]>(f1.UncompressedSize);
     uint32_t compressedSize = f1.CompressedSize;
     uint32_t flags = f1.Flags;
     const char* compressedData = f1.Data;
@@ -57,7 +56,10 @@ std::vector<char> PatchSingleFileInPkg(const char* file,
         // this is a PKA hash, look up the data in the PKA
         const SenLib::PkaHashToFileData* fileData = SenLib::FindFileInPkaByHash(
             vanillaPKAs->Hashes.Files.get(), vanillaPKAs->Hashes.FilesCount, compressedData);
-        if (fileData && fileData->UncompressedSize == f1.UncompressedSize) {
+        if (fileData != nullptr
+            && SenLib::GetPkgFileUncompressedSize(
+                   fileData->Flags, fileData->UncompressedSize, fileData->CompressedSize)
+                   == f1.UncompressedSize) {
             const size_t index = static_cast<size_t>(static_cast<size_t>(fileData->Offset >> 48)
                                                      & static_cast<size_t>(0xffff));
             if (index < vanillaPKAs->HandleCount) {
@@ -81,8 +83,14 @@ std::vector<char> PatchSingleFileInPkg(const char* file,
         }
     }
 
+    const std::optional<uint32_t> uncompressedSize =
+        SenLib::GetPkgFileUncompressedSize(flags, f1.UncompressedSize, compressedSize);
+    if (!uncompressedSize.has_value()) {
+        throw "decompression error";
+    }
+    auto decompressedOriginal = std::make_unique_for_overwrite<char[]>(*uncompressedSize);
     if (!SenLib::ExtractAndDecompressPkgFile(decompressedOriginal.get(),
-                                             f1.UncompressedSize,
+                                             *uncompressedSize,
                                              compressedData,
                                              compressedSize,
                                              flags,
@@ -91,7 +99,7 @@ std::vector<char> PatchSingleFileInPkg(const char* file,
     }
 
     HyoutaUtils::Stream::DuplicatableByteArrayStream originalStream(decompressedOriginal.get(),
-                                                                    f1.UncompressedSize);
+                                                                    *uncompressedSize);
     HyoutaUtils::Stream::DuplicatableByteArrayStream patchStream(patch, patchLength);
     std::vector<char> modified;
     HyoutaUtils::Bps::ApplyPatchToStream(originalStream, patchStream, modified);
